@@ -86,6 +86,17 @@ try {
             if ($case.Valid) { Invoke-ExpectedSuccess -Arguments $arguments } else { Invoke-ExpectedFailure -Arguments $arguments }
         }
     }
+    # Bind validation to the timestamp read from JSON even when encodings differ.
+    foreach ($case in @(
+            @{ Fields = '"createdAtUtc":"2026-10-15T10:00:00Z","createdAtUtc":"invalid"'; Valid = $false },
+            @{ Fields = '"createdAtUtc":"2026-10-15T10:00:00Z","createdAtUtc":123'; Valid = $false },
+            @{ Fields = '"createdAtUtc":"2026-10-15T10:00:00Z","\u0063reatedAtUtc":"invalid"'; Valid = $false },
+            @{ Fields = '/* "createdAtUtc":"2026-10-15T10:00:00Z" */ "createdAtUtc":"invalid"'; Valid = $false },
+            @{ Fields = '"createdAtUtc":"2026-10-15T10:00:00\u005A"'; Valid = $true })) {
+        [regex]::Replace($generatedManifest, '"createdAtUtc"\s*:\s*"[^"]*"', $case.Fields) |
+            Set-Content -Encoding UTF8 -NoNewline -LiteralPath $manifestPath
+        if ($case.Valid) { Invoke-ExpectedSuccess -Arguments $validate } else { Invoke-ExpectedFailure -Arguments $validate }
+    }
     $generatedManifest | Set-Content -Encoding UTF8 -NoNewline -LiteralPath $manifestPath
 
     # Hash-Manipulation muss fail-closed blockieren.
