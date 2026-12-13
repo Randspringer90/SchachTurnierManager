@@ -58,6 +58,20 @@ try {
     )
     Invoke-ExpectedSuccess -Arguments $validate
 
+    # A day above 12 exposes conversions from US dates to a local short date.
+    $original = [IO.File]::ReadAllText($manifestPath)
+    $dateField = [regex]'"createdAtUtc"\s*:\s*"[^"]+"'
+    if ($dateField.Matches($original).Count -ne 1) { throw 'UTC-Testfeld fehlt.' }
+    foreach ($value in '"2026-12-13T15:00:00.1234567Z"', '"2026-02-30T15:00:00Z"', '"12/13/2026 15:00:00"', 'null') {
+        [IO.File]::WriteAllText($manifestPath, $dateField.Replace($original, '"createdAtUtc": ' + $value))
+        if ($value -eq '"2026-12-13T15:00:00.1234567Z"') {
+            Invoke-ExpectedSuccess -Arguments $validate
+        } else {
+            Invoke-ExpectedFailure -Arguments $validate
+        }
+    }
+    [IO.File]::WriteAllText($manifestPath, $original)
+
     # Hash-Manipulation muss fail-closed blockieren.
     Add-Content -Encoding UTF8 -LiteralPath (Join-Path $artifactRoot 'SchachTurnierManager_Desktop_9.8.7.zip') -Value 'tampered'
     Invoke-ExpectedFailure -Arguments $validate

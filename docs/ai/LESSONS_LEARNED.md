@@ -4,6 +4,10 @@ Kumulativ, neueste zuerst. Jeder Eintrag: Datum, Kontext, Lesson, Konsequenz. Da
 persistiert seine Lessons eigenständig in diesem Repository; externe lokale Wissenspfade sind
 keine Voraussetzung.
 
+## 13. Dezember 2026 · ISO-Zeitstempel am JSON-Wert prüfen
+
+PowerShell kann JSON-Zeitstempel schon beim Einlesen umwandeln. Ein anschließender String-Cast und lokaler Datumsparser können ein gültiges Veröffentlichungsdatum ablehnen. Die Prüfung erhält den Originalwert und testet einen Tag über zwölf sowie ungültige Kalendertage.
+
 ## 2026-12-12 — Sicherheitsstand im tatsächlich erzeugten Artefakt prüfen
 
 - Kontext: SDK-Pins, Runtime-Untergrenzen und die transitive npm-Auflösung benötigten getrennte Sicherheitsaktualisierungen.
