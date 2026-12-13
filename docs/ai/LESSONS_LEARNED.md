@@ -4,6 +4,16 @@ Kumulativ, neueste zuerst. Jeder Eintrag: Datum, Kontext, Lesson, Konsequenz. Da
 persistiert seine Lessons eigenständig in diesem Repository; externe lokale Wissenspfade sind
 keine Voraussetzung.
 
+## 13. Dezember 2026 · ISO-Zeitstempel am JSON-Wert prüfen
+
+PowerShell kann JSON-Zeitstempel schon beim Einlesen umwandeln. Ein anschließender String-Cast und lokaler Datumsparser können ein gültiges Veröffentlichungsdatum ablehnen. Die Prüfung erhält den Originalwert und testet einen Tag über zwölf sowie ungültige Kalendertage.
+
+## 2026-12-12 — Sicherheitsstand im tatsächlich erzeugten Artefakt prüfen
+
+- Kontext: SDK-Pins, Runtime-Untergrenzen und die transitive npm-Auflösung benötigten getrennte Sicherheitsaktualisierungen.
+- Erkenntnis: Ein erfolgreiches Restore oder ein SDK-Update allein belegt weder die gewünschte Runtime noch eine unverwundbare Paketauflösung.
+- Konsequenz: Runtimeconfig, transitive NuGet-/npm-Audits und den unveränderten Quellprüfpfad gemeinsam auswerten. Vorhandene Provenienzlücken und noch offene Zielhostprüfungen ausdrücklich erhalten.
+
 ## 2026-10-08 — Ausführung und Evidenz getrennt validieren
 
 - Kontext: Ein korrekt umbenannter Argumentvektor wurde zunächst mit dem alten Splatnamen aufgerufen;17 exit0-Hosts bedeuteten NO_EXECUTION. Ein erfolgreicher Node-Lauf lieferte SPEC statt erwarteter TAP-Metadaten.

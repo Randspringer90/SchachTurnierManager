@@ -74,9 +74,20 @@ if ([string]$manifest.updateMode -cne 'manual-only') {
     throw 'Nur updateMode=manual-only ist freigegeben; Auto-Update/Auto-Execute ist blockiert.'
 }
 
-$created = [DateTimeOffset]::MinValue
-if (-not [DateTimeOffset]::TryParse([string]$manifest.createdAtUtc, [ref]$created)) {
-    throw 'createdAtUtc ist kein gueltiger ISO-Zeitstempel.'
+# ConvertFrom-Json may already have converted an ISO value to DateTime.
+# Validate the JSON token itself without a culture-dependent string round trip.
+$document = [System.Text.Json.JsonDocument]::Parse([string]$raw)
+try {
+    $timestamp = $document.RootElement.GetProperty('createdAtUtc')
+    $created = [DateTimeOffset]::MinValue
+    if ($timestamp.ValueKind -ne [System.Text.Json.JsonValueKind]::String -or
+        $timestamp.GetString() -cnotmatch 'T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,7})?(?:Z|\+00:00)$' -or
+        -not $timestamp.TryGetDateTimeOffset([ref]$created)) {
+        throw 'createdAtUtc ist kein gueltiger ISO-Zeitstempel.'
+    }
+}
+finally {
+    $document.Dispose()
 }
 if (@($manifest.artifacts).Count -lt 1) {
     throw 'Update-Manifest enthaelt keine Artefakte.'
