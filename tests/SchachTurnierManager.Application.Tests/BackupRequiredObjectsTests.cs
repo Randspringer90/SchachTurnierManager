@@ -66,10 +66,29 @@ public sealed class BackupRequiredObjectsTests
         var incomingBefore = JsonSerializer.Serialize(incoming, Json);
         var writesBefore = sink.Writes;
 
-        Assert.Throws<InvalidOperationException>(() => service.SaveImportedTournament(incoming, overwriteExisting: true));
+        Assert.Throws<InvalidOperationException>(() => service.SaveImportedTournament(incoming, overwriteExisting: true, expectedRevision: service.GetImportTarget(tournament.Id)!.Revision));
 
         Assert.Equal(storedBefore, JsonSerializer.Serialize(service.RequireTournament(tournament.Id), Json));
         Assert.Equal(incomingBefore, JsonSerializer.Serialize(incoming, Json));
+        Assert.Equal(writesBefore, sink.Writes);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void OverwriteWithoutReview_DoesNotSaveOrPublish(string? revision)
+    {
+        var sink = new CapturingSink();
+        var service = new TournamentService(new InMemoryTournamentStore(), sink);
+        var backup = CreateWithBye(service);
+        var before = service.GetImportTarget(backup.Id)!;
+        var writesBefore = sink.Writes;
+        backup.Name = "Unconfirmed";
+
+        Assert.Throws<InvalidOperationException>(() => service.SaveImportedTournament(backup, true, revision));
+
+        Assert.Equal(before.Revision, service.GetImportTarget(backup.Id)!.Revision);
         Assert.Equal(writesBefore, sink.Writes);
     }
 
@@ -92,7 +111,7 @@ public sealed class BackupRequiredObjectsTests
         document["Settings"]!["Tiebreaks"] = null;
         var incoming = document.Deserialize<TournamentState>()!;
 
-        service.SaveImportedTournament(incoming, overwriteExisting: true);
+        service.SaveImportedTournament(incoming, overwriteExisting: true, expectedRevision: service.GetImportTarget(tournament.Id)!.Revision);
 
         Assert.Equal(3, service.GetStandings(tournament.Id).Count);
         Assert.NotNull(service.ExportTournamentPackageJson(tournament.Id));

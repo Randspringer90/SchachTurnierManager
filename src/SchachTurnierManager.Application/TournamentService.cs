@@ -1,3 +1,4 @@
+using System.Text.Json;
 using SchachTurnierManager.Domain.Models;
 using SchachTurnierManager.Domain.Services;
 
@@ -92,17 +93,56 @@ public sealed class TournamentService(ITournamentStore store, IAuditJournalSink?
         });
     }
 
-    public TournamentState SaveImportedTournament(TournamentState tournament, bool overwriteExisting)
+    public TournamentImportTarget? GetImportTarget(Guid id) => TournamentImportTarget.Read(_store.Get(id));
+
+    public TournamentState SaveImportedTournament(TournamentState tournament, bool overwriteExisting, string? expectedRevision = null)
     {
+        if (overwriteExisting && string.IsNullOrWhiteSpace(expectedRevision))
+            throw new InvalidOperationException("Vor dem Ersetzen den Turnierstand erneut prüfen.");
         ValidateImportedTournament(tournament);
-        tournament.Name = tournament.Name.Trim();
-        tournament.Settings = NormalizeSettings(tournament.Settings ?? new TournamentSettings());
+        // Keep the submitted snapshot untouched, even when persistence refuses it.
+        var imported = JsonSerializer.Deserialize<TournamentState>(JsonSerializer.SerializeToUtf8Bytes(tournament))
+            ?? throw new InvalidOperationException("Das Backup konnte nicht kopiert werden.");
+        imported.Name = imported.Name.Trim();
+        imported.Settings = NormalizeSettings(imported.Settings);
+        var entry = new AuditJournalEntry
+        {
+            Action = AuditJournalAction.TournamentImported,
+            Severity = AuditJournalSeverity.Warning,
+            Summary = "Turnier importiert.",
+            Details = $"OverwriteExisting: {overwriteExisting}"
+        };
+        imported.AuditJournal.Add(entry);
+        if (overwriteExisting)
+            _store.ReplaceReviewed(imported, expectedRevision!);
+        else
+            _store.Save(imported, overwriteExisting: false);
 
-        AddAuditEntry(tournament, AuditJournalAction.TournamentImported, AuditJournalSeverity.Warning, "Turnier importiert.", $"OverwriteExisting: {overwriteExisting}");
-        _store.Save(tournament, overwriteExisting);
-        return tournament;
+        // Only committed imports belong in the external journal.
+        MirrorAuditEntry(imported, entry);
+        var warning = imported.AuditJournal[^1];
+        if (warning.Action == AuditJournalAction.AuditJournalMirrorFailed)
+        {
+            try
+            {
+                _store.UpdateAtomically(imported.Id, current =>
+                {
+                    if (!current.AuditJournal.Any(item => item.Id == entry.Id))
+                        throw new ImportConflictException();
+                    current.AuditJournal.Add(warning);
+                    return true;
+                });
+            }
+            catch (Exception)
+            {
+                imported.AuditJournal[^1] = warning with
+                {
+                    Summary = "Import gespeichert. Audit-Spiegel und Speicherung der Warnung fehlgeschlagen."
+                };
+            }
+        }
+        return imported;
     }
-
 
     public ExternalPlayerDuplicateCheck CheckExternalPlayerDuplicates(Guid tournamentId, ExternalPlayerProfile profile)
     {
@@ -1048,7 +1088,7 @@ public sealed class TournamentService(ITournamentStore store, IAuditJournalSink?
         {
             _auditSink.Append(tournament.Id, tournament.Name, entry);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
             // Ein Schreibfehler im append-only Spiegel darf den Turnierschritt nie abbrechen.
             // Stattdessen eine Warnung ins (in der DB persistierte) Journal schreiben, damit UI/API
@@ -1061,7 +1101,7 @@ public sealed class TournamentService(ITournamentStore store, IAuditJournalSink?
                     Severity = AuditJournalSeverity.Warning,
                     Actor = "System",
                     Summary = "Audit-Spiegel konnte nicht geschrieben werden.",
-                    Details = ex.Message
+                    Details = "Der externe Audit-Speicher ist nicht verfügbar."
                 });
             }
         }

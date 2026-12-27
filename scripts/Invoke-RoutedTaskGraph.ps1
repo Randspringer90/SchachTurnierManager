@@ -137,7 +137,12 @@ try {
 
         $profileId = [string]$task.assignedProfile
         $mapping = Get-ProfileProvider -RuntimePolicy $runtimePolicy -ProfileId $profileId
-        if ($null -eq $mapping) {
+        $adapter = switch -CaseSensitive ([string]$(if ($null -ne $mapping) { $mapping.ProviderName })) {
+            'anthropic' { 'Invoke-AnthropicProfile.ps1' }
+            'openai'    { 'Invoke-OpenAIProfile.ps1' }
+            default     { $null }
+        }
+        if ($null -eq $adapter) {
             $task.status = 'BLOCKED'
             $task | Add-Member -NotePropertyName statusReason -NotePropertyValue "Kein Provider fuer Profil '$profileId'; expliziter Reroute erforderlich." -Force
             Write-RoutedCheckpoint -CheckpointPath $CheckpointPath -Graph $graph -GraphHash $expectedHash -RunStatus 'RUNNING'
@@ -180,7 +185,6 @@ try {
             )
             Set-Content -LiteralPath $promptFile -Value ($promptParts -join "`n") -Encoding utf8NoBOM
 
-            $adapter = if ($mapping.ProviderName -eq 'anthropic') { 'Invoke-AnthropicProfile.ps1' } else { 'Invoke-OpenAIProfile.ps1' }
             $adapterPath = Join-Path $PSScriptRoot $adapter
             $adapterArgs = @(
                 '-ProfileId', $profileId,

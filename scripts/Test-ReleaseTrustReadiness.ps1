@@ -58,6 +58,37 @@ try {
     )
     Invoke-ExpectedSuccess -Arguments $validate
 
+    # Check the validator in child processes with explicitly selected cultures.
+    $original = [IO.File]::ReadAllText($manifestPath)
+    $dateField = [regex]'"createdAtUtc"\s*:\s*"[^"]+"'
+    if ($dateField.Matches($original).Count -ne 1) { throw 'UTC-Testfeld fehlt.' }
+    $quote = { param([string]$Value) "'" + $Value.Replace("'", "''") + "'" }
+    $validator = & $quote (Join-Path $Root 'scripts/Test-ReleaseUpdateManifest.ps1')
+    $manifestArgument = & $quote $manifestPath
+    $artifactArgument = & $quote $artifactRoot
+    $dateCases = @(
+        @{ Token = '"2026-12-13T15:00:00.1234567Z"'; Valid = $true },
+        @{ Token = '"2026-10-15T10:00:00+02:00"'; Valid = $true },
+        @{ Token = '"2026-02-30T15:00:00Z"'; Valid = $false },
+        @{ Token = '"12/13/2026 15:00:00"'; Valid = $false },
+        @{ Token = '"2026-10-15T10:00:00"'; Valid = $false },
+        @{ Token = 'null'; Valid = $false }
+    )
+    foreach ($culture in 'en-US', 'de-DE') {
+        $command = "[Globalization.CultureInfo]::CurrentCulture = '$culture'; if ([Globalization.CultureInfo]::CurrentCulture.Name -cne '$culture') { exit 3 }; & $validator -ManifestPath $manifestArgument -ArtifactRoot $artifactArgument -ExpectedVersion '9.8.7' -RequireCompleteSet -RequireInstaller"
+        $arguments = @('-NoLogo', '-NoProfile', '-NonInteractive', '-Command', $command)
+        foreach ($case in $dateCases) {
+            [IO.File]::WriteAllText($manifestPath, $dateField.Replace($original, '"createdAtUtc": ' + $case.Token))
+            if ($case.Valid) {
+                Invoke-ExpectedSuccess -Arguments $arguments
+            } else {
+                Invoke-ExpectedFailure -Arguments $arguments
+            }
+        }
+        Write-Host "[ReleaseTrust] Manifest date cases passed ($culture)."
+    }
+    [IO.File]::WriteAllText($manifestPath, $original)
+
     # Hash-Manipulation muss fail-closed blockieren.
     Add-Content -Encoding UTF8 -LiteralPath (Join-Path $artifactRoot 'SchachTurnierManager_Desktop_9.8.7.zip') -Value 'tampered'
     Invoke-ExpectedFailure -Arguments $validate

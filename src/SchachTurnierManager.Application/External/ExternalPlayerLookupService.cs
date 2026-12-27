@@ -96,9 +96,13 @@ public sealed class ExternalPlayerLookupService(IEnumerable<IExternalPlayerLooku
                     ? await provider.LookupByIdAsync(normalized, cancellationToken).ConfigureAwait(false)
                     : await provider.SearchByNameAsync(normalized, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception ex)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                result = ExternalPlayerLookupResult.Unavailable(provider.Source, normalized, $"Abfrage fehlgeschlagen: {ex.Message}");
+                throw;
+            }
+            catch (Exception)
+            {
+                result = ExternalPlayerLookupResult.Unavailable(provider.Source, normalized, "Spielerquelle derzeit nicht erreichbar.");
             }
 
             return new SourceOutcome(

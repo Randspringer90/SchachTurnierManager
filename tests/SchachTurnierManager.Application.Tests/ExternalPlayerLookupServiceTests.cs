@@ -116,6 +116,27 @@ public sealed class ExternalPlayerLookupServiceTests
         Assert.Contains(result.Sources, s => s.Source == ExternalPlayerSource.Local && s.IsActive);
     }
 
+    [Fact]
+    public async Task SearchAllAsync_DoesNotExposeProviderDetails()
+    {
+        var provider = new FakeExternalProvider { SearchFailure = new InvalidOperationException("private-detail") };
+        var service = new ExternalPlayerLookupService(new[] { provider });
+        var result = await service.SearchAllAsync("Test");
+        var source = Assert.Single(result.Sources);
+        Assert.Equal(ExternalPlayerLookupStatus.Unavailable, source.Status);
+        Assert.DoesNotContain("private-detail", System.Text.Json.JsonSerializer.Serialize(result));
+    }
+
+    [Fact]
+    public async Task SearchAllAsync_PreservesCallerCancellation()
+    {
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        var provider = new FakeExternalProvider { SearchFailure = new OperationCanceledException(cancellation.Token) };
+        var service = new ExternalPlayerLookupService(new[] { provider });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.SearchAllAsync("Test", cancellation.Token));
+    }
+
     private sealed class StubProvider : IExternalPlayerLookupProvider
     {
         private readonly ExternalPlayerProfile[] _profiles;
@@ -154,6 +175,7 @@ public sealed class ExternalPlayerLookupServiceTests
         public string? LastIdLookup { get; private set; }
 
         public string? LastNameSearch { get; private set; }
+        public Exception? SearchFailure { get; init; }
 
         public Task<ExternalPlayerLookupResult> LookupByIdAsync(string externalId, CancellationToken cancellationToken = default)
         {
@@ -169,6 +191,7 @@ public sealed class ExternalPlayerLookupServiceTests
 
         public Task<ExternalPlayerLookupResult> SearchByNameAsync(string name, CancellationToken cancellationToken = default)
         {
+            if (SearchFailure is { } failure) throw failure;
             LastNameSearch = name;
             return Task.FromResult(ExternalPlayerLookupResult.Unsupported(Source, name, "Name search disabled in fake."));
         }

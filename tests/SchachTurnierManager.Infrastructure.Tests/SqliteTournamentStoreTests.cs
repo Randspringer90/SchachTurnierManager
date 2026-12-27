@@ -10,6 +10,47 @@ namespace SchachTurnierManager.Infrastructure.Tests;
 public sealed class SqliteTournamentStoreTests
 {
     [Fact]
+    public void ReviewedImport_RejectsConcurrentChangesDeletionAndReplayWithoutRecordingSuccess()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        var options = new DbContextOptionsBuilder<TournamentDbContext>().UseSqlite(connection).Options;
+        using var first = new TournamentDbContext(options);
+        using var other = new TournamentDbContext(options);
+        first.Database.EnsureCreated();
+        var mirror = new ImportMirror();
+        var service = new TournamentService(new SqliteTournamentStore(first), mirror);
+        var secondStore = new SqliteTournamentStore(other);
+        var initial = service.CreateTournament("Initial", new TournamentSettings());
+        var firstReview = service.GetImportTarget(initial.Id)!;
+        var backup = new TournamentState { Id = initial.Id, Name = "  Backup  " };
+        secondStore.UpdateAtomically(initial.Id, state => state.Name = "Newer");
+        Assert.Throws<ImportConflictException>(() => service.SaveImportedTournament(backup, true, firstReview.Revision));
+        Assert.Equal("Newer", service.RequireTournament(initial.Id).Name);
+        Assert.Equal(0, mirror.Committed);
+        Assert.Empty(backup.AuditJournal);
+        Assert.Equal("  Backup  ", backup.Name);
+        var reviewed = service.GetImportTarget(initial.Id)!;
+        service.SaveImportedTournament(backup, true, reviewed.Revision);
+        Assert.Equal("Backup", service.RequireTournament(initial.Id).Name);
+        Assert.Throws<ImportConflictException>(() => service.SaveImportedTournament(backup, true, reviewed.Revision));
+        var lastReview = service.GetImportTarget(initial.Id)!;
+        Assert.True(secondStore.Delete(initial.Id));
+        Assert.Throws<ImportConflictException>(() => service.SaveImportedTournament(backup, true, lastReview.Revision));
+        Assert.Null(secondStore.Get(initial.Id));
+        Assert.Equal(1, mirror.Committed);
+    }
+
+    private sealed class ImportMirror : IAuditJournalSink
+    {
+        public int Committed { get; private set; }
+        public void Append(Guid tournamentId, string tournamentName, AuditJournalEntry entry)
+        {
+            if (entry.Action == AuditJournalAction.TournamentImported) Committed++;
+        }
+    }
+
+    [Fact]
     public async Task RecordResult_ConcurrentSameExpectedValue_AllowsExactlyOneWriter()
     {
         var testDirectory = Path.Combine(Path.GetTempPath(), $"stm-test-{Guid.NewGuid():N}");

@@ -65,6 +65,8 @@ public sealed class DatabaseStartupDiagnosticsTests
         Assert.Contains("disk I/O error", report, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("OneDrive", report, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(databasePath, report);
+        Assert.Contains(".sqlite-wal und .sqlite-shm nicht löschen", report);
+        Assert.Contains("gemeinsam sichern", report);
 
         // Aufräumen, falls die Probe das Verzeichnis angelegt hat.
         var directory = Path.GetDirectoryName(databasePath)!;

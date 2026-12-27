@@ -13,6 +13,10 @@ if ($RequireCompleteReleaseSet -and $SkipPack) {
     throw 'RequireCompleteReleaseSet ist mit SkipPack nicht zulaessig; die Quellstandpruefung erzeugt keine Release-Artefakte.'
 }
 
+if ($NoDotnetTest -and -not $SkipPack) {
+    throw 'NoDotnetTest ist nur mit SkipPack fuer eine Teilpruefung zulaessig. Fuer Release-Artefakte sind .NET-Tests erforderlich.'
+}
+
 function Invoke-NativeStep {
     param(
         [Parameter(Mandatory = $true)][string]$Name,
@@ -96,7 +100,7 @@ try {
     if (-not $NoDotnetTest) {
         Invoke-NativeStep 'dotnet test' { dotnet test }
     } else {
-        Write-Host '[ReleaseGate] dotnet test übersprungen.'
+        Write-Warning '[ReleaseGate] dotnet test uebersprungen. Dieser Lauf ist eine Teilpruefung.'
     }
 
     Push-Location $webApp
@@ -146,7 +150,9 @@ try {
         pwsh.exe -NoLogo -NoProfile -File (Join-Path $Root 'scripts/Test-FirefoxSmokeSafety.ps1') -Root $Root
     }
     $limitNote = if ($dependencyLimits.Count) { ' Einschraenkung: ' + ($dependencyLimits -join '; ') + ' (keine vollstaendige Herkunftsfreigabe).' } else { '' }
-    if ($SkipPack) {
+    if ($NoDotnetTest) {
+        Write-Warning "[ReleaseGate] Teilpruefung abgeschlossen: Restore, Build, Frontend-Tests und Frontend-Build erfolgreich. .NET-Tests und Paketierung uebersprungen.$limitNote"
+    } elseif ($SkipPack) {
         Write-Host "[ReleaseGate] Gruen: Restore, Build, Tests und Frontend-Build erfolgreich; Paketierung uebersprungen.$limitNote"
     } else {
         Write-Host "[ReleaseGate] Gruen: Restore, Build, Tests, Frontend-Build und Paketierung erfolgreich.$limitNote"

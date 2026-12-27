@@ -391,7 +391,7 @@ try {
     $gone = Invoke-Api -Method Get -Path "/api/tournaments/$mid"
     Assert-That ($gone.Status -eq 404) 'Geloeschtes Turnier ist weg (HTTP 404)' "Status: $($gone.Status)"
 
-    $restore = Invoke-Api -Method Post -Path '/api/tournaments/import' -Body @{ tournament = $snapshot; overwriteExisting = $true }
+    $restore = Invoke-Api -Method Post -Path '/api/tournaments/import' -Body @{ tournament = $snapshot; overwriteExisting = $false }
     Assert-That ($restore.Status -eq 200) 'Restore (Import) erfolgreich' "Status: $($restore.Status)"
     $restored = Invoke-Api -Method Get -Path "/api/tournaments/$mid"
     $playerCountAfter = if ($restored.Status -eq 200) { @($restored.Body.players).Count } else { -1 }

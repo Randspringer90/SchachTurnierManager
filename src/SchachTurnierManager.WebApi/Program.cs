@@ -315,15 +315,24 @@ app.MapPut("/api/tournaments/{id:guid}/settings", (Guid id, UpdateTournamentSett
     }
 });
 
+app.MapGet("/api/tournaments/{id:guid}/import-target", (Guid id, TournamentService service) =>
+    Results.Ok(new { target = service.GetImportTarget(id) }));
+
 app.MapPost("/api/tournaments/import", (ImportTournamentRequest request, TournamentService service) =>
 {
+    if (request.OverwriteExisting && string.IsNullOrWhiteSpace(request.ExpectedRevision))
+        return Results.BadRequest(new { error = "Vor dem Ersetzen den Turnierstand erneut prüfen." });
     try
     {
-        return Results.Ok(service.SaveImportedTournament(request.Tournament, request.OverwriteExisting));
+        return Results.Ok(service.SaveImportedTournament(request.Tournament, request.OverwriteExisting, request.ExpectedRevision));
+    }
+    catch (ImportConflictException)
+    {
+        return Results.Conflict(new { error = "Turnier geändert oder entfernt. Den Import erneut prüfen." });
     }
     catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
     {
-        return Results.BadRequest(new { error = ex.Message });
+        return Results.BadRequest(new { error = "Das Backup ist ungültig oder das Turnier bereits vorhanden." });
     }
 });
 

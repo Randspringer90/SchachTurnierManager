@@ -74,7 +74,7 @@ public sealed class TournamentSnapshotIsolationTests
         var incomingAuditCount = incoming.AuditJournal.Count;
 
         var error = Assert.Throws<InvalidOperationException>(() =>
-            service.SaveImportedTournament(incoming, overwriteExisting: true));
+            service.SaveImportedTournament(incoming, overwriteExisting: true, expectedRevision: service.GetImportTarget(tournament.Id)!.Revision));
 
         Assert.Contains($"Importierte Runde {nullPosition + 1} ist leer.", error.Message);
         Assert.Equal(storedBefore, JsonSerializer.Serialize(service.RequireTournament(tournament.Id)));
