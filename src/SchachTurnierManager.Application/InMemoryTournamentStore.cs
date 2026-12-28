@@ -34,6 +34,16 @@ public sealed class InMemoryTournamentStore : ITournamentStore
         }
     }
 
+    public void ReplaceReviewed(TournamentState tournament, string expectedRevision)
+    {
+        lock (_sync)
+        {
+            _tournaments.TryGetValue(tournament.Id, out var current);
+            TournamentImportTarget.Verify(current, expectedRevision);
+            _tournaments[tournament.Id] = Clone(tournament);
+        }
+    }
+
     public TResult UpdateAtomically<TResult>(Guid id, Func<TournamentState, TResult> update)
     {
         ArgumentNullException.ThrowIfNull(update);

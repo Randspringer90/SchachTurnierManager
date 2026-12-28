@@ -11,6 +11,8 @@ import { buildAuditJournalCsv } from '../lib/auditCsv';
 import { createTournamentProjectionLoader, type TournamentProjection } from '../lib/tournamentProjection';
 import { createPlayerImportPreviewGuard } from '../lib/playerImportPreview';
 import { createTournamentEditorGuard } from '../lib/tournamentEditorGuard';
+import { backupImportSummary, createBackupImportGuard, type BackupImportRequest, type BackupTarget } from '../lib/backupImportGuard';
+import { describeJsonParseFailure } from '../lib/jsonParseError';
 import { LanguageSwitcher, useI18n } from '../i18n';
 import { describeApiError, healthProbeTimeoutMs, isApiTransportError, pairingRequestTimeoutMs, requestJson, requestText } from '../api/client';
 import {
@@ -240,6 +242,21 @@ export function App() {
   const [formatImportResult, setFormatImportResult] = React.useState<{ added: number; errors: string[] } | null>(null);
   const [confirmWarningImport, setConfirmWarningImport] = React.useState(false);
   const [backupJson, setBackupJson] = React.useState('');
+  const [backupGuard] = React.useState(createBackupImportGuard);
+  const [backupBusy, setBackupBusy] = React.useState(false);
+  const [pendingBackup, setPendingBackup] = React.useState<{
+    request: BackupImportRequest; target: BackupTarget; rounds: number;
+  } | null>(null);
+  const cancelBackup = React.useCallback(() => {
+    backupGuard.invalidate();
+    setPendingBackup(null);
+    setBackupBusy(backupGuard.busy);
+  }, [backupGuard]);
+
+  function updateBackupJson(value: string) {
+    cancelBackup();
+    setBackupJson(value);
+  }
   const [pairingEdits, setPairingEdits] = React.useState<Record<string, PairingEdit>>({});
   const [playerEditorGuard] = React.useState(() => createTournamentEditorGuard(selectedId));
   const [pairingEditorGuard] = React.useState(() => createTournamentEditorGuard(selectedId));
@@ -286,10 +303,11 @@ export function App() {
       setImportPreview(null); setConfirmWarningImport(false);
       setPairingQualityReports({}); setNextRoundPreview(null); setIsNextRoundPreviewDialogOpen(false);
       setChess960DialogRound(null); setPendingResultChange(null); setLastResultChange(null); setBoardDiceModal(null);
+      cancelBackup();
       setActionConfirm(null); setError(null);
     }
     setSelectedIdState(id);
-  }, [projectionLoader, importPreviewGuard, playerEditorGuard, pairingEditorGuard]);
+  }, [projectionLoader, importPreviewGuard, playerEditorGuard, pairingEditorGuard, cancelBackup]);
 
   const [tournamentListLoader] = React.useState(() => {
     const loader = createTournamentProjectionLoader<Tournament[]>(state => {
@@ -305,8 +323,8 @@ export function App() {
 
   React.useEffect(() => {
     projectionLoader.resume(); tournamentListLoader.resume();
-    return () => { projectionLoader.dispose(); tournamentListLoader.dispose(); importPreviewGuard.invalidate(); playerEditorGuard.invalidate(); pairingEditorGuard.invalidate(); };
-  }, [projectionLoader, tournamentListLoader, importPreviewGuard]);
+    return () => { projectionLoader.dispose(); tournamentListLoader.dispose(); importPreviewGuard.invalidate(); playerEditorGuard.invalidate(); pairingEditorGuard.invalidate(); backupGuard.invalidate(); };
+  }, [projectionLoader, tournamentListLoader, importPreviewGuard, backupGuard]);
 
   const loadTournaments = React.useCallback(async (): Promise<Tournament[] | null> => {
     let data: Tournament[] | null = null;
@@ -1553,47 +1571,101 @@ function openRoundPrint(roundNumber: number) {
       return;
     }
 
+    const selection = projectionLoader.capture(selectedTournament.id);
+    if (!selection) return;
+    const token = backupGuard.startExport();
+    if (token === null) return;
     setError(null);
     try {
       const text = await requestText(`/api/tournaments/${selectedTournament.id}/export/json`);
+      if (!projectionLoader.isCurrent(selection) || !backupGuard.acceptsExport(token)) return;
       const pretty = JSON.stringify(JSON.parse(text), null, 2);
-      setBackupJson(pretty);
       const now = new Date();
       const roundLabel = latestRoundNumber() === null ? 'start' : `r${latestRoundNumber()}`;
       const fileName = `${safeFileNamepart(selectedTournament.name)}_${roundLabel}_${backupTimestampSlug(now)}.json`;
       downloadText(fileName, pretty, 'application/json;charset=utf-8');
+      updateBackupJson(pretty);
       const iso = now.toISOString();
       setLastBackupAt(iso);
       setBackupRecommended(false);
       writeLocalStorage(`stm.lastBackup.${selectedTournament.id}`, iso);
       setStatus(`✓ Lokales Backup gespeichert: ${fileName}`);
     } catch (ex) {
-      setError(`Backup konnte NICHT erstellt werden: ${describeApiError(ex, lang)}`);
+      if (projectionLoader.isCurrent(selection) && backupGuard.acceptsExport(token))
+        setError(lang === 'en' ? 'Backup failed. Check the tournament and try again.' : 'Backup fehlgeschlagen. Turnier prüfen und erneut versuchen.');
     }
   }
 
   async function importTournamentJson() {
     setError(null);
-    let parsed: Tournament;
+    let parsed: unknown;
     try {
-      parsed = JSON.parse(backupJson) as Tournament;
+      parsed = JSON.parse(backupJson);
     } catch (ex) {
       // Ein defektes Backup ist kein Backendfehler - der Bediener soll die
-      // Datei pruefen, nicht den Server.
-      setError(`Backup konnte nicht gelesen werden: ${ex instanceof Error ? ex.message : String(ex)}`);
+      // Datei pruefen, nicht den Server. Die Parsermeldung kann Dateiinhalt zitieren
+      // (STM-SEC-003), daher nur Position statt Rohtext.
+      setError(`Backup konnte nicht gelesen werden: ${describeJsonParseFailure(ex, lang)}`);
       return;
     }
 
+    const summary = backupImportSummary(parsed);
+    if (!summary) {
+      setError(lang === 'en' ? 'The backup needs a unique tournament ID and a rounds list.'
+        : 'Das Backup benötigt eine eindeutige Turnier-ID und eine Rundenliste.');
+      return;
+    }
+    const request = backupGuard.begin(JSON.stringify(parsed));
+    if (!request) return;
+    setBackupBusy(true);
     try {
-      const imported = await requestJson<Tournament>('/api/tournaments/import', {
+      const { target } = await requestJson<{ target: BackupTarget | null }>(`/api/tournaments/${summary.id}/import-target`);
+      if (!backupGuard.isCurrent(request)) return;
+      if (target) {
+        setPendingBackup({ request, target, rounds: summary.roundCount });
+        setBackupBusy(false);
+        return;
+      }
+    } catch (ex) {
+      if (backupGuard.finish(request)) {
+        setBackupBusy(false);
+        setError(lang === 'en' ? 'Could not verify the current tournament.' : 'Aktueller Turnierstand konnte nicht geprüft werden.');
+      }
+      return;
+    }
+    await commitBackup(request);
+  }
+
+  async function commitBackup(request: BackupImportRequest, confirmed?: BackupTarget) {
+    if (!backupGuard.dispatch(request)) return;
+    setBackupBusy(true);
+    setPendingBackup(null);
+    let imported: Tournament;
+    try {
+      imported = await requestJson<Tournament>('/api/tournaments/import', {
         method: 'POST',
-        body: JSON.stringify({ tournament: parsed, overwriteExisting: true })
+        body: JSON.stringify({ tournament: JSON.parse(request.payload), overwriteExisting: !!confirmed, expectedRevision: confirmed?.revision })
       });
-      setSelectedId(imported.id);
-      setStatus(`Turnier importiert: ${imported.name}`);
+      if (!backupGuard.isCurrent(request)) return;
+    } catch (ex) {
+      if (backupGuard.isCurrent(request)) {
+        setError(lang === 'en' ? 'Import not confirmed. Check the tournament before retrying.'
+          : 'Import nicht bestätigt. Bitte vor einem neuen Versuch den Turnierstand prüfen.');
+        if (isApiTransportError(ex)) setHealth(null);
+      }
+      return;
+    } finally {
+      backupGuard.finish(request);
+      if (!projectionLoader.disposed) setBackupBusy(backupGuard.busy);
+    }
+    setSelectedId(imported.id);
+    setStatus(`Turnier importiert: ${imported.name}`);
+    try {
       await refresh(imported.id);
     } catch (ex) {
-      reportActionFailure('Turnier konnte nicht importiert werden', ex);
+      if (projectionLoader.selectedId === imported.id) {
+        setError(lang === 'en' ? 'Tournament imported. Reload the view.' : 'Turnier importiert. Bitte Ansicht neu laden.');
+      }
     }
   }
 
@@ -3109,7 +3181,7 @@ function openRoundPrint(roundNumber: number) {
                       <td className="col-name">{player.name}</td>
                       <td className="col-club">{player.club ?? '—'}</td>
                       <td>{player.fideId ?? '—'}</td>
-                      <td>{twzOf(player)}</td>
+                      <td>{twzOf(player, selectedTournament?.settings.twzSource)}</td>
                       <td>{player.birthYear ?? '—'}</td>
                       <td>{approximateAgeLabel(player.birthYear)}</td>
                       <td>{genderLabel(player.gender, lang === 'en')}</td>
@@ -3856,11 +3928,24 @@ function openRoundPrint(roundNumber: number) {
               </section>
               <section>
                 <h4>JSON-Backup</h4>
-                <textarea value={backupJson} onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) => setBackupJson(event.target.value)} rows={7} placeholder="Backup-JSON hier einfügen oder exportieren" />
+                <textarea value={backupJson} disabled={backupBusy} onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) => updateBackupJson(event.target.value)} rows={7} placeholder="Backup-JSON hier einfügen oder exportieren" />
                 <div className="actions">
-                  <button type="button" onClick={() => void exportTournamentJson()} disabled={!selectedTournament}>Backup exportieren</button>
-                  <button type="button" className="secondary" onClick={() => void importTournamentJson()} disabled={!backupJson.trim()}>Backup importieren</button>
+                  <button type="button" onClick={() => void exportTournamentJson()} disabled={!selectedTournament || backupBusy || !!pendingBackup}>Backup exportieren</button>
+                  <button type="button" className="secondary" onClick={() => void importTournamentJson()} disabled={!backupJson.trim() || backupBusy || !!pendingBackup}>Backup importieren</button>
                 </div>
+                {pendingBackup && (
+                  <div role="alert">
+                    <p>{lang === 'en'
+                      ? `Replace “${pendingBackup.target.name}” (${pendingBackup.target.roundCount} rounds) with the backup (${pendingBackup.rounds} rounds)? The current tournament will be replaced.`
+                      : `„${pendingBackup.target.name}“ (${pendingBackup.target.roundCount} Runden) durch das Backup (${pendingBackup.rounds} Runden) ersetzen? Der bisherige Stand geht verloren.`}</p>
+                    <div className="actions">
+                      <button type="button" className="secondary" onClick={cancelBackup}>{lang === 'en' ? 'Cancel' : 'Abbrechen'}</button>
+                      <button type="button" onClick={() => void commitBackup(pendingBackup.request, pendingBackup.target)}>
+                        {lang === 'en' ? 'Replace tournament' : 'Turnier ersetzen'}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </section>
               <section>
                 <h4>Druck / Aushang</h4>

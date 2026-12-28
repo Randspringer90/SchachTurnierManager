@@ -4,6 +4,8 @@ Aktive Skripte liegen bewusst flach in diesem Ordner, weil sie sich gegenseitig 
 
 ## Entwicklung (dev)
 
+Die gemeinsame Run-Basis für Protokolle und ZIPs bestimmt `lib/Get-StmRunBaseDirectory.ps1`. Vorrang hat ein lokaler absoluter Pfad in `STM_RUN_BASE_DIRECTORY`. Ohne diese Angabe wird bei festem Laufwerk D und einem Ziel ohne Verzeichnisumleitung `D:\Temp` verwendet. Sonst liegt die Basis im System-Temp unter `SchachTurnierManager`.
+
 - `Start-Dev.ps1` – Backend für lokale Entwicklung starten.
 - `Run-Backend.ps1` / `Run-WebApp.ps1` – Backend bzw. Frontend einzeln starten.
 
@@ -57,7 +59,7 @@ Aktive Skripte liegen bewusst flach in diesem Ordner, weil sie sich gegenseitig 
 
 ## Release (release)
 
-- `Invoke-ReleaseGate.ps1` – Pflicht-Gate: restore, build, test, Frontend-Build, Pack-Portable.
+- `Invoke-ReleaseGate.ps1` – Pflicht-Gate: restore, build, test, Frontend-Build, Pack-Portable. Mit `-SkipPack -NoDotnetTest` läuft eine gekennzeichnete Teilprüfung. Für die Paketierung sind .NET-Tests erforderlich.
 - `Pack-Portable.ps1` / `Start-Portable.bat` – portables Paket bauen und starten.
 - `Invoke-PortableFreshFolderTest.ps1` – RUN-03: Portable-ZIP bauen, frisch entpacken, Health/Dashboard/API/SQLite-Datenpfad smoke-testen und als Run-ZIP bündeln.
 - `Publish-DesktopApp.ps1` / `Start-Desktop.bat` – self-contained Desktop-Paket (`output\desktop`), Klick-Start, Daten unter `%LocalAppData%\SchachTurnierManager`.

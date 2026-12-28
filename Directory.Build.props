@@ -1,5 +1,6 @@
 <Project>
   <PropertyGroup>
+    <RuntimeFrameworkVersion>10.0.16</RuntimeFrameworkVersion>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>false</ImplicitUsings>

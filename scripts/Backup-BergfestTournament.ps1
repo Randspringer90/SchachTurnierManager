@@ -82,4 +82,4 @@ $json = Invoke-RestMethod -Method Get -Uri "$BaseUrl/api/tournaments/$Tournament
 $json | ConvertTo-Json -Depth 16 | Set-Content -Encoding utf8 -Path $targetPath
 
 Write-Host "Backup gespeichert: $targetPath" -ForegroundColor Green
-Write-Host 'Wiederherstellen: JSON-Inhalt an POST /api/tournaments/import mit { "tournament": <json>, "overwriteExisting": true } senden.'
+Write-Host 'Wiederherstellen: JSON-Inhalt an POST /api/tournaments/import mit { "tournament": <json>, "overwriteExisting": false } senden. Bestehende Turniere nur nach Prüfung über den Backup-Dialog ersetzen.'

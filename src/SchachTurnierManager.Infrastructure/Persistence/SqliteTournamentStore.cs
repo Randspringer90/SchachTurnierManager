@@ -35,10 +35,19 @@ public sealed class SqliteTournamentStore(TournamentDbContext dbContext) : ITour
     }
 
     public void Save(TournamentState tournament, bool overwriteExisting = true)
+        => SaveCore(tournament, overwriteExisting, null);
+
+    public void ReplaceReviewed(TournamentState tournament, string expectedRevision)
+        => SaveCore(tournament, true, expectedRevision ?? throw new ArgumentNullException(nameof(expectedRevision)));
+
+    private void SaveCore(TournamentState tournament, bool overwriteExisting, string? expectedRevision)
     {
         using var transaction = _dbContext.Database.BeginTransaction(IsolationLevel.Serializable);
         _dbContext.ChangeTracker.Clear();
         var existing = _dbContext.TournamentSnapshots.SingleOrDefault(x => x.Id == tournament.Id);
+        // Compare and replace while holding the same serializable write transaction.
+        if (expectedRevision is not null)
+            TournamentImportTarget.Verify(existing is null ? null : Deserialize(existing), expectedRevision);
         if (!overwriteExisting && existing is not null)
             throw new InvalidOperationException($"Turnier {tournament.Id} existiert bereits.");
         var json = JsonSerializer.Serialize(tournament, JsonOptions);

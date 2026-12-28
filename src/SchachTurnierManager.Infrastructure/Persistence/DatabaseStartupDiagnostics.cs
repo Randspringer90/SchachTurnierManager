@@ -100,7 +100,7 @@ public static class DatabaseStartupDiagnostics
         lines.Add("  - Antivirus/Backup sperrt die Datei -> Ausnahme setzen oder Tool kurz schließen.");
         lines.Add("  - Eine zweite laufende Instanz hält .sqlite-wal/-shm offen -> nur eine Instanz starten.");
         lines.Add("  - Verzeichnis nicht beschreibbar -> SchachTurnierManager:DataDirectory auf beschreibbaren Pfad setzen.");
-        lines.Add("  - Reststände .sqlite-wal / .sqlite-shm löschen, wenn kein Prozess mehr läuft.");
+        lines.Add("  - .sqlite-wal und .sqlite-shm nicht löschen. Nach regulärem Schließen aller Instanzen die Datenbank mit vorhandenen Begleitdateien gemeinsam sichern.");
 
         return string.Join(Environment.NewLine, lines);
     }
